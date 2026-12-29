@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: WoW Mobile: Blue Posts
+## Notes: What Blizzard writes about WoW Forever, on your phone: hotfixes, news and answers.
+## Author: boyaloxer
+## Version: 0.1
+## X-License: GPL-2.0-only
+## X-Copyright: (C) 2026 boyaloxer
+## Dependencies: WoWMobile
+## IconTexture: Interface\AddOns\WoWMobile_BluePosts\icon
+
+BluePosts.lua

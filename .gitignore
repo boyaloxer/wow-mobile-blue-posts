@@ -1,0 +1,4 @@
+logs-sample/
+WoWMobile_LogsData/
+*.exe
+__pycache__/
