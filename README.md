@@ -13,7 +13,7 @@ What Blizzard writes about WoW Forever, in the game. An app for [WoW Mobile](htt
 2. Press **Code**, then **Download ZIP**. Put the folder from it in `World of Warcraft/_forever_/Interface/AddOns` and rename it to `WoWMobile_BluePosts`.
 3. Get the [Charging Dock (WoW Mobile Companion App)](https://github.com/boyaloxer/wow-mobile-charging-dock), version 0.25 or newer. An addon can't go online,
    so this small program for Windows and Mac brings the posts. **[Download the latest release](https://github.com/boyaloxer/wow-mobile-charging-dock/releases/latest)**
-   (the Mac build has not been tried on a real Mac).
+   (the dock runs on a Mac, but Blue Posts has not been tried there yet).
 4. Open the dock, wait a minute, then start the game.
 
 There is no key to add and nothing to set up.
