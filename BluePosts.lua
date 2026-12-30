@@ -7,7 +7,7 @@
 -- them can bring in, one time, what came since the last /reload.
 local UI = WoWMobile.UI
 local X, SLOTS = 16, 3
-local app = WoWMobile:RegisterApp({ id = "blueposts", name = "Blue Posts", icon = "Interface\\AddOns\\WoWMobile_BluePosts\\icon", mark = "Interface\\AddOns\\WoWMobile_BluePosts\\mark", marks = true, color = { .184, .345, .588 }, version = "0.1", author = "WoW Mobile", tablet = true })
+local app = WoWMobile:RegisterApp({ id = "blueposts", name = "Blue Posts", icon = "Interface\\AddOns\\WoWMobile_BluePosts\\icon", mark = "Interface\\AddOns\\WoWMobile_BluePosts\\mark", marks = true, color = { .184, .345, .588 }, version = "0.2", author = "WoW Mobile", tablet = true })
 local B = { posts = {}, by = {}, at = 0, slot = 0 }
 app.blue = B
 
@@ -188,15 +188,22 @@ app:AddScreen("main", { title = "Blue Posts", build = function(body)
 	local s = UI.Scroll(body)
 	body.scroll = s
 	body.up = UI.Button(body, { text = "Update", style = UI.IsGlass() and "soft" or "plain", width = 74, height = 30, size = 13, onClick = function()
+		if body.told then return end -- it is still saying what it found
 		local n = not InCombatLockdown() and more(true)
 		if not n then return reload() end
 		if n == 0 and time() - B.at > 4000 then return reload() end -- that file is an old one: the dock writes at least once an hour
-		body.said = n == 0 and "Nothing new." or nil
 		redraw()
+		s:ScrollTo(0)
+		-- the answer stands on the button itself, where the player is looking
+		body.up:SetText(n == 0 and "Up to date" or n .. " new")
+		body.up:SetWidth(98)
+		body.told = true
+		app:After(3, function() body.told = nil body.up:SetText("Update") body.up:SetWidth(74) end)
 	end })
 	body.up:SetPoint("BOTTOMRIGHT", body, "TOPRIGHT", -X, 11)
 	body.up:SetFrameLevel(body:GetFrameLevel() + 20)
 	body.kinds = s:Add(UI.Segment(s.body, { options = KINDS, width = W, get = function() return app.db.show or "all" end, set = function(v) app.db.show = v body.most = 20 body:Draw() s:ScrollTo(0, true) end }), 6, X)
+	body.note = s:Add(UI.Text(s.body, "", { size = 12, color = "sub", width = W - 8, lines = 2 }), 10, X + 4)
 	body.none = s:Add(CreateFrame("Frame", nil, s.body), 14, X)
 	body.none:SetSize(W, 10)
 	UI.Box(body.none, 20, "surface")
@@ -208,7 +215,6 @@ app:AddScreen("main", { title = "Blue Posts", build = function(body)
 	body.rows, body.most = {}, 20
 	body.more = s:Add(UI.Button(s.body, { text = "Show more", style = "soft", width = W, onClick = function() body.most = body.most + 20 body:Draw() end }), 12, X)
 	body.all = s:Add(UI.Button(s.body, { text = "Mark all as read", style = "soft", width = W, onClick = function() for _, p in ipairs(B.posts) do if unread(p) then app.db.read[p.id] = time() end end badge() body:Draw() end }), 12, X)
-	body.note = s:Add(UI.Text(s.body, "", { size = 12, color = "sub", width = W - 8, lines = 3 }), 12, X + 4)
 	function body:Draw()
 		local k, l = app.db.show or "all", {}
 		for _, p in ipairs(B.posts) do if shows(p, k) then l[#l + 1] = p end end
@@ -218,7 +224,7 @@ app:AddScreen("main", { title = "Blue Posts", build = function(body)
 			if i <= n and not r then
 				r = row(s.body, W)
 				r:SetFrameLevel(self.card:GetFrameLevel() + 3)
-				table.insert(s.items, 2 + i, { w = r, gap = i == 1 and 14 or 0, left = X })
+				table.insert(s.items, 3 + i, { w = r, gap = i == 1 and 10 or 0, left = X })
 				self.rows[i] = r
 			end
 			r:SetShown(i <= n)
@@ -237,11 +243,11 @@ app:AddScreen("main", { title = "Blue Posts", build = function(body)
 		for _, p in ipairs(B.posts) do new = new or unread(p) end
 		self.all:SetShown(new and n > 0)
 		self.note:SetShown(B.real or false)
-		self.note:SetText((self.said and self.said .. " " or "") .. "From Blizzard's forum, checked " .. ago(B.at) .. ".")
+		self.note:SetText("From Blizzard's forum, checked " .. ago(B.at) .. ".")
 		self.up:SetShown(B.real or false)
 		s:Layout()
 	end
-end, onShow = function(body) body:Draw() body.said = nil end })
+end, onShow = function(body) body:Draw() end })
 
 ---------------------------------------------------------------------------
 -- One post
