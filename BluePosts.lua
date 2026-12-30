@@ -5,9 +5,10 @@
 --   body = { { k = "h" heading | "p" text | "l" point of a list (n: how deep) | "q" quote | "r" a line across, t = text, b = all bold, i = all slanted }, ... } }, ... } }
 -- WoWMobile_BluePostsNew1 to 3 hold the newest dozen in the same form. The game reads an addon's file when it loads it, and only once: so each of
 -- them can bring in, one time, what came since the last /reload.
+if not WoWMobile:Supports(5) then return print("Blue Posts needs a newer WoW Mobile. Update that one too.") end
 local UI = WoWMobile.UI
 local X, SLOTS = 16, 3
-local app = WoWMobile:RegisterApp({ id = "blueposts", name = "Blue Posts", icon = "Interface\\AddOns\\WoWMobile_BluePosts\\icon", mark = "Interface\\AddOns\\WoWMobile_BluePosts\\mark", marks = true, color = { .184, .345, .588 }, version = "0.2", author = "WoW Mobile", tablet = true })
+local app = WoWMobile:RegisterApp({ id = "blueposts", name = "Blue Posts", icon = "Interface\\AddOns\\WoWMobile_BluePosts\\icon", mark = "Interface\\AddOns\\WoWMobile_BluePosts\\mark", marks = true, color = { .184, .345, .588 }, version = "0.3", author = "WoW Mobile", tablet = true })
 local B = { posts = {}, by = {}, at = 0, slot = 0 }
 app.blue = B
 
@@ -32,6 +33,8 @@ local function take(D)
 			p.name = p.title -- without "WoW: Forever" in front: here it is all about that
 			local rest = tostring(p.title):match("^T?h?e? ?WoW:? Forever:? (%u.+)$") or tostring(p.title):match("^T?h?e? ?World of Warcraft: Forever:? (%u.+)$")
 			if rest and #rest > 6 then p.name = rest end
+			local day = p.kind == "hotfix" and tostring(p.title):match("[Hh]otfixes.-(%u%l+ %d+)")
+			if day then p.name = day .. " hotfixes" end -- the day is what tells them apart
 			local was = B.by[p.id]
 			if was then
 				for i, o in ipairs(B.posts) do if o == was then B.posts[i] = p break end end -- (they may have changed it)
@@ -60,13 +63,37 @@ local function class()
 	token = ok and type(token) == "string" and token or ""
 	return token ~= "" and token:sub(1, 1) .. token:sub(2):lower() or nil
 end
--- where a post has something for that class: the number of its line
-local function mine(p)
-	local c = class()
-	if not c then return end
-	for i, b in ipairs(p.body) do
-		if (b.k == "h" or b.k == "l" and b.b) and b.t and (b.t == c or b.t == c .. "s" or b.t == c .. ":") then return i, c end
+-- which classes a post has something for: { { name, at = the number of its line }, ... }, the player's own first
+local CLASSES = { "Druid", "Hunter", "Mage", "Paladin", "Priest", "Rogue", "Shaman", "Warlock", "Warrior" }
+local function classOf(b)
+	if b.k ~= "h" and not (b.k == "l" and b.b) or type(b.t) ~= "string" then return end
+	local t = b.t:gsub(":$", "")
+	for _, c in ipairs(CLASSES) do if t == c or t == c .. "s" then return c end end
+end
+local function classes(p)
+	if not p.classes then
+		local o, seen, own = {}, {}, class()
+		for i, b in ipairs(p.body) do
+			local c = classOf(b)
+			if c and not seen[c] then
+				seen[c] = true
+				table.insert(o, c == own and 1 or #o + 1, { c, at = i })
+			end
+		end
+		p.classes = o
 	end
+	return p.classes
+end
+-- what it says, in a line or two: the first of its own words
+local function gist(p)
+	local least
+	for _, b in ipairs(p.body) do
+		if (b.k == "p" or b.k == "l" and not b.b) and type(b.t) == "string" then
+			if #b.t > 24 then return b.t end -- not just "Greetings!"
+			least = least or b.t
+		end
+	end
+	return least or ""
 end
 
 local function ago(t)
@@ -77,6 +104,11 @@ local function ago(t)
 	local d = math.floor(h / 24)
 	if d < 7 then return d == 1 and "yesterday" or d .. " days ago" end
 	return (date("%B %d", t):gsub(" 0", " "))
+end
+
+local function short(t) -- for the side of a row
+	local m = math.max(1, math.floor((time() - t) / 60))
+	return m < 60 and m .. " min" or m < 1440 and math.floor(m / 60) .. " h" or m < 7 * 1440 and math.floor(m / 1440) .. " d" or (date("%b %d", t):gsub(" 0", " "))
 end
 
 local function redraw()
@@ -128,6 +160,7 @@ end
 ---------------------------------------------------------------------------
 local KINDS = { { "all", "All" }, { "hotfix", "Hotfixes" }, { "post", "News" }, { "reply", "Replies" } }
 local NAME = { hotfix = "Hotfixes", post = "News", news = "News", reply = "Reply" }
+local GLYPH = { hotfix = "wrench", post = "news", news = "news", reply = "chat" }
 local function shows(p, k) return k == "all" or p.kind == k or k == "post" and p.kind == "news" end
 
 local function reload()
@@ -136,12 +169,32 @@ local function reload()
 		buttons = { { "Not now" }, { "Update", function() if C_UI and C_UI.Reload then C_UI.Reload() else ReloadUI() end end, primary = true } } })
 end
 
-local function row(parent, W)
+-- the pictures of the classes in a post, beside each other
+local function faces(parent, size)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetSize(1, size)
+	function f:Set(list)
+		for i = 1, math.max(#list, #self) do
+			if list[i] and not self[i] then
+				self[i] = UI.Picture(self, size)
+				self[i]:SetPoint("LEFT", self, "LEFT", (i - 1) * (size + 5), 0)
+			end
+			if self[i] then self[i]:SetShown(list[i] ~= nil) end
+			if list[i] then self[i]:SetFile(UI.ClassIcon(list[i][1])) end
+		end
+		self:SetWidth(math.max(1, #list * (size + 5)))
+		self:SetShown(#list > 0)
+	end
+	return f
+end
+-- a post in the list. big: the newest, on a card of its own
+local function row(parent, W, big)
 	local r = CreateFrame("Button", nil, parent)
 	r:SetSize(W, 60)
+	if big then UI.Box(r, 20, "surface") end
 	r.line = CreateFrame("Frame", nil, r)
 	r.line:SetHeight(1)
-	r.line:SetPoint("TOPLEFT", r, "TOPLEFT", 16, 0)
+	r.line:SetPoint("TOPLEFT", r, "TOPLEFT", 62, 0)
 	r.line:SetPoint("TOPRIGHT", r, "TOPRIGHT", -16, 0)
 	local t = r.line:CreateTexture(nil, "ARTWORK")
 	t:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -155,30 +208,54 @@ local function row(parent, W)
 	local top = CreateFrame("Frame", nil, r) -- the words, over the light that shows where the pointer is
 	top:SetAllPoints(r)
 	top:SetFrameLevel(r:GetFrameLevel() + 3)
-	r.title = UI.Text(top, "", { size = 15, weight = "medium", width = W - 58, lines = 3 })
-	r.title:SetPoint("TOPLEFT", r, "TOPLEFT", 16, -13)
-	r.sub = UI.Text(top, "", { size = 12, color = "sub" })
-	r.sub:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -5)
-	r.mine = UI.Text(top, "", { size = 12, weight = "medium", color = "accent", justify = "RIGHT" })
-	r.mine:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -16, 13)
-	r.dot = UI.Text(top, "\226\128\162", { size = 24, weight = "bold", color = "accent", justify = "RIGHT" }) -- a round dot: not read yet
-	r.dot:SetPoint("RIGHT", r, "TOPRIGHT", -15, -22)
+	local x = big and 16 or 62
+	r.tile = UI.Tile(top, big and 44 or 34, "news")
+	r.tile:SetPoint("TOPLEFT", r, "TOPLEFT", big and 16 or 14, big and -16 or -14)
+	r.title = UI.Text(top, "", { size = big and 19 or 15, weight = big and "bold" or "medium", width = W - x - 16, lines = 3 })
+	r.time = UI.Text(top, "", { size = 12, color = "sub", justify = "RIGHT" })
+	r.sub = UI.Text(top, "", { size = big and 13 or 12, color = "sub", width = big and W - 160 or nil })
+	r.gist = UI.Text(top, "", { size = big and 14 or 13, color = "sub", width = W - x - 16, lines = big and 3 or 2 })
+	r.gist.gist = true -- (it may be longer than there is room for)
+	if big then
+		r.head = UI.Text(top, "", { size = 13, weight = "medium", color = "accent" })
+		r.head:SetPoint("TOPLEFT", r, "TOPLEFT", 72, -20)
+		r.sub:SetPoint("TOPLEFT", r, "TOPLEFT", 72, -39)
+		r.title:SetPoint("TOPLEFT", r, "TOPLEFT", 16, -74)
+	else
+		r.title:SetPoint("TOPLEFT", r, "TOPLEFT", x, -13)
+		r.sub:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -4)
+	end
+	r.time:SetPoint("TOPRIGHT", r, "TOPRIGHT", -16, big and -20 or -15)
+	r.gist:SetPoint("TOPLEFT", big and r.title or r.sub, "BOTTOMLEFT", 0, big and -7 or -4)
+	r.faces = faces(top, big and 26 or 20)
+	r.faces:SetPoint("TOPLEFT", r.gist, "BOTTOMLEFT", 0, big and -12 or -9)
+	r.dot = CreateFrame("Frame", nil, top) -- not read yet
+	r.dot:SetSize(8, 8)
+	UI.Box(r.dot, 4, "print")
+	r.dot:SetPoint("RIGHT", r.time, "LEFT", -7, 0)
 	r:RegisterForClicks("LeftButtonUp")
 	r:SetScript("OnClick", function(self) app:PlaySound("tap") app:Open("post", self.p.id) end)
 	r:SetScript("OnEnter", function(self) self.over:Show() end)
 	r:SetScript("OnLeave", function(self) self.over:Hide() end)
 	function r:Set(p, first)
 		self.p = p
-		local new = unread(p)
-		self.title:SetWidth(W - (new and 58 or 32))
+		local list, text = classes(p), gist(p)
+		self.tile:SetGlyph(GLYPH[p.kind] or "news")
+		self.time:SetText(short(p.t))
+		if not big then self.title:SetWidth(W - x - 16 - self.time:GetStringWidth() - 24) end
 		self.title:SetText(p.name)
-		self.sub:SetText(p.by .. ", " .. ago(p.t))
-		self.dot:SetShown(new)
-		local at, c = mine(p)
-		self.mine:SetText(at and c or "")
-		UI.Paint(self.title, "SetTextColor", new and "text" or "sub")
-		self.line:SetShown(not first)
-		self:SetHeight(13 + self.title:GetStringHeight() + 5 + self.sub:GetStringHeight() + 13)
+		local who = big or p.kind ~= "hotfix" -- those are always from the same one
+		self.sub:SetText(who and p.by or "")
+		if not big then self.gist:SetPoint("TOPLEFT", who and self.sub or self.title, "BOTTOMLEFT", 0, -4) end
+		self.gist:SetText(text)
+		self.dot:SetShown(unread(p))
+		self.faces:Set(list)
+		self.line:SetShown(not big and not first)
+		if big then self.head:SetText("Latest") end
+		local high = (big and 74 or 13) + self.title:GetStringHeight() + (big and 0 or who and 4 + self.sub:GetStringHeight() or 0)
+		if text ~= "" then high = high + (big and 7 or 4) + self.gist:GetStringHeight() end
+		if #list > 0 then high = high + (big and 38 or 29) end
+		self:SetHeight(high + (big and 17 or 14))
 	end
 	return r
 end
@@ -204,11 +281,7 @@ app:AddScreen("main", { title = "Blue Posts", build = function(body)
 	body.up:SetFrameLevel(body:GetFrameLevel() + 20)
 	body.kinds = s:Add(UI.Segment(s.body, { options = KINDS, width = W, get = function() return app.db.show or "all" end, set = function(v) app.db.show = v body.most = 20 body:Draw() s:ScrollTo(0, true) end }), 6, X)
 	body.note = s:Add(UI.Text(s.body, "", { size = 12, color = "sub", width = W - 8, lines = 2 }), 10, X + 4)
-	body.none = s:Add(CreateFrame("Frame", nil, s.body), 14, X)
-	body.none:SetSize(W, 10)
-	UI.Box(body.none, 20, "surface")
-	body.none.t = UI.Text(body.none, "", { size = 14, color = "sub", width = W - 32, lines = 6 })
-	body.none.t:SetPoint("TOPLEFT", body.none, "TOPLEFT", 16, -16)
+	body.none = s:Add(UI.Empty(s.body, W, { icon = app.icon, mark = app.mark, marks = true }), 14, X)
 	body.card = CreateFrame("Frame", nil, s.body)
 	body.card:SetFrameLevel(s.body:GetFrameLevel())
 	UI.Box(body.card, 20, "surface")
@@ -222,22 +295,22 @@ app:AddScreen("main", { title = "Blue Posts", build = function(body)
 		for i = 1, math.max(n, #self.rows) do
 			local r = self.rows[i]
 			if i <= n and not r then
-				r = row(s.body, W)
+				r = row(s.body, W, i == 1)
 				r:SetFrameLevel(self.card:GetFrameLevel() + 3)
-				table.insert(s.items, 3 + i, { w = r, gap = i == 1 and 10 or 0, left = X })
+				table.insert(s.items, 3 + i, { w = r, gap = i < 3 and 12 or 0, left = X })
 				self.rows[i] = r
 			end
 			r:SetShown(i <= n)
-			if i <= n then r:Set(l[i], i == 1) end
+			if i <= n then r:Set(l[i], i == 2) end
 		end
-		self.card:SetShown(n > 0)
-		if n > 0 then
-			self.card:SetPoint("TOPLEFT", self.rows[1], "TOPLEFT", 0, 0)
+		self.card:SetShown(n > 1) -- (the first has its own)
+		if n > 1 then
+			self.card:SetPoint("TOPLEFT", self.rows[2], "TOPLEFT", 0, 0)
 			self.card:SetPoint("BOTTOMRIGHT", self.rows[n], "BOTTOMRIGHT", 0, 0)
 		end
 		self.none:SetShown(n == 0)
-		self.none.t:SetText(not B.real and "Nothing here yet. The Charging Dock on your computer brings the posts. Open it, wait a moment, then type /reload." or "Nothing of this kind lately.")
-		self.none:SetHeight(self.none.t:GetStringHeight() + 32)
+		if B.real then self.none:Say("Nothing here", "Nothing of this kind lately.")
+		else self.none:Say("Nothing here yet", "The Charging Dock on your computer brings the posts. Open it, wait a moment, then type /reload.") end
 		self.more:SetShown(#l > n)
 		local new = false
 		for _, p in ipairs(B.posts) do new = new or unread(p) end
@@ -256,13 +329,31 @@ app:AddScreen("post", { title = "Blue Posts", keep = function(id) return id end,
 	local W = body:GetWidth() - 2 * X
 	local s = UI.Scroll(body)
 	body.scroll = s
-	body.title = s:Add(UI.Text(s.body, "", { size = 20, weight = "bold", width = W - 8, lines = 6 }), 6, X + 4)
-	body.sub = s:Add(UI.Text(s.body, "", { size = 13, color = "sub", width = W - 8, lines = 2 }), 6, X + 4)
-	body.jump = s:Add(UI.Button(s.body, { text = "", width = W, onClick = function() if body.goal then s:ScrollTo(body.goal()) end end }), 14, X)
+	local top = s:Add(CreateFrame("Frame", nil, s.body), 8, X)
+	top:SetSize(W, 50)
+	body.tile = UI.Tile(top, 50, "news")
+	body.tile:SetPoint("LEFT", top, "LEFT", 0, 0)
+	body.by = UI.Text(top, "", { size = 15, weight = "medium", width = W - 64 })
+	body.by:SetPoint("LEFT", top, "LEFT", 64, 10)
+	body.sub = UI.Text(top, "", { size = 12, color = "sub", width = W - 64 })
+	body.sub:SetPoint("LEFT", top, "LEFT", 64, -10)
+	body.title = s:Add(UI.Text(s.body, "", { size = 21, weight = "bold", width = W - 8, lines = 6 }), 14, X + 2)
+	-- a press on a class goes to what it says about that one
+	body.jump = s:Add(CreateFrame("Frame", nil, s.body), 14, X)
+	body.jump:SetSize(W, 62)
+	UI.Box(body.jump, 20, "surface")
+	body.chips = {}
 	body.fixed = #s.items
-	body.card = CreateFrame("Frame", nil, s.body)
-	body.card:SetFrameLevel(s.body:GetFrameLevel())
-	UI.Box(body.card, 20, "surface")
+	body.cards = {}
+	local function card(i)
+		if not body.cards[i] then
+			local c = CreateFrame("Frame", nil, s.body)
+			c:SetFrameLevel(s.body:GetFrameLevel())
+			UI.Box(c, 20, "surface")
+			body.cards[i] = c
+		end
+		return body.cards[i]
+	end
 	-- what goes after the text
 	body.pics = UI.Text(s.body, "It has pictures too. They are on the forum.", { size = 12, color = "sub", width = W - 8, lines = 2 })
 	body.copy = UI.Button(s.body, { text = "Copy link", style = "soft", width = W, onClick = function()
@@ -280,13 +371,13 @@ app:AddScreen("post", { title = "Blue Posts", keep = function(id) return id end,
 	body.hint = UI.Text(s.body, "Press Ctrl+C, then paste it in your browser.", { size = 12, color = "sub", width = W - 8, lines = 2 })
 	local over = CreateFrame("Frame", nil, s.body) -- headings and paragraphs are words on the page itself: they go over the card
 	over:SetAllPoints(s.body)
-	over:SetFrameLevel(body.card:GetFrameLevel() + 3)
-	local pool = { h = {}, p = {}, l = {}, b = {}, q = {}, r = {} }
-	local STYLE = { h = { size = 16, weight = "bold" }, p = { size = 14 }, l = { size = 14 }, b = { size = 14, weight = "bold" }, q = { size = 13, color = "sub" } }
+	over:SetFrameLevel(s.body:GetFrameLevel() + 3)
+	local pool = { c = {}, h = {}, p = {}, l = {}, b = {}, q = {}, r = {} }
+	local STYLE = { c = { size = 16, weight = "bold" }, h = { size = 16, weight = "bold" }, p = { size = 14 }, l = { size = 14 }, b = { size = 14, weight = "bold" }, q = { size = 13, color = "sub" } }
 	local function piece(k, i)
 		local f = pool[k][i]
 		if f then return f end
-		if k == "r" or k == "q" or k == "l" or k == "b" then
+		if k == "r" or k == "q" or k == "l" or k == "b" or k == "c" then
 			f = CreateFrame("Frame", nil, s.body)
 			f:SetSize(W - 32, 1)
 		end
@@ -304,66 +395,104 @@ app:AddScreen("post", { title = "Blue Posts", keep = function(id) return id end,
 			UI.Box(f.dot, 2.5, "sub")
 			f.dot:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -7)
 		end
+		if k == "c" then -- a class
+			f.icon = UI.Picture(f, 28)
+			f.icon:SetPoint("LEFT", f, "LEFT", 0, 0)
+		end
 		if STYLE[k] then
 			local o = STYLE[k]
 			local t = UI.Text(f or over, "", { size = o.size, weight = o.weight, color = o.color, width = W - 32, lines = 60 })
 			if t.SetSpacing then t:SetSpacing(2) end
-			if f then f.t = t t:SetPoint("TOPLEFT", f, "TOPLEFT", k == "l" and 16 or k == "b" and 0 or 12, 0) else f = t end
+			if f and k == "c" then f.t = t t:SetPoint("LEFT", f, "LEFT", 38, 0) elseif f then f.t = t t:SetPoint("TOPLEFT", f, "TOPLEFT", k == "l" and 16 or k == "b" and 0 or 12, 0) else f = t end
 		end
-		if f.SetFrameLevel then f:SetFrameLevel(body.card:GetFrameLevel() + 3) end
+		if f.SetFrameLevel then f:SetFrameLevel(s.body:GetFrameLevel() + 3) end
 		pool[k][i] = f
 		return f
 	end
 	function body:Draw(p)
 		self.p = p
 		self.title:SetText(p.name)
-		local role = p.role and p.role ~= "" and ", " .. p.role or ""
-		self.sub:SetText(p.by .. role .. "\n" .. date("%B %d, %Y, ", p.t):gsub(" 0", " ") .. date("%I:%M %p", p.t):gsub("^0", ""))
+		self.tile:SetGlyph(GLYPH[p.kind] or "news")
+		self.by:SetText(p.by .. (p.role and p.role ~= "" and p.role ~= p.by and ", " .. p.role or ""))
+		self.sub:SetText(date("%B %d, %Y, ", p.t):gsub(" 0", " ") .. date("%I:%M %p", p.t):gsub("^0", ""))
 		for i = #s.items, self.fixed + 1, -1 do s.items[i] = nil end
 		for _, l in pairs(pool) do for _, f in ipairs(l) do f:Hide() end end
-		local used, first, target = {}, nil, nil
-		local at, c = mine(p)
-		local before
+		for _, c in ipairs(self.cards) do c:Hide() end
+		local used, target, cards, open = {}, {}, 0, nil -- each part under its own heading lies on its own card. open: the first piece of the one that is on
+		local before, last
+		local function close()
+			if not open then return end
+			cards = cards + 1
+			local c = card(cards)
+			c:SetPoint("TOP", open, "TOP", 0, 16)
+			c:SetPoint("BOTTOM", last, "BOTTOM", 0, -16)
+			c:SetPoint("LEFT", s.body, "LEFT", X, 0)
+			c:SetPoint("RIGHT", s.body, "RIGHT", -X, 0)
+			c:Show()
+			open = nil
+		end
 		for i, b in ipairs(p.body) do
-			local k = b.k == "l" and b.b and "b" or pool[b.k] and b.k or "p" -- (b: a bold point, that others hang on)
+			local c = classOf(b)
+			local k = c and "c" or b.k == "l" and b.b and "b" or b.k ~= "c" and pool[b.k] and b.k or "p" -- (b: a bold point, that others hang on)
 			used[k] = (used[k] or 0) + 1
 			local f = piece(k, used[k])
-			local own, left = i == at, 16
+			local left = 16
+			if b.k == "h" then close() end
 			local t = f.t or f
 			if k == "l" or k == "b" then
 				local deep = math.max(1, math.min(5, tonumber(b.n) or 1)) - 1
 				left = 16 + deep * 14
 				t:SetWidth(W - 32 - deep * 14 - (k == "l" and 16 or 0))
-				UI.Paint(t, "SetTextColor", own and "accent" or b.i and "sub" or "text")
+				UI.Paint(t, "SetTextColor", b.i and "sub" or "text")
+			elseif k == "c" then
+				UI.Paint(t, "SetTextColor", UI.ClassColor(c))
+				f.icon:SetFile(UI.ClassIcon(c))
+				target[c] = target[c] or f
 			elseif k == "q" then t:SetWidth(W - 44)
-			elseif k == "h" then UI.Paint(t, "SetTextColor", own and "accent" or "text")
-			elseif k == "p" then UI.Paint(t, "SetTextColor", b.i and "sub" or "text") end
+						elseif k == "p" then UI.Paint(t, "SetTextColor", b.i and "sub" or "text") end
 			if t.SetText and b.t then t:SetText(b.t) end
-			if f.t then f:SetSize(W - left - 16, f.t:GetStringHeight()) end
+			if f.t then f:SetSize(W - left - 16, k == "c" and 28 or f.t:GetStringHeight()) end
 			f:Show()
-			local gap = i == 1 and 30 or k == "h" and 22 or k == "r" and 16 or k == "b" and before ~= "b" and before ~= "h" and 14 or (k == "l" or k == "b") and (before == "l" or before == "b") and 7 or k == "q" and before == "q" and 0 or 10
+			local gap = not open and (i == 1 and 30 or 44) or k == "c" and (before == "h" and 12 or 20) or k == "r" and 16 or k == "b" and before ~= "b" and before ~= "h" and before ~= "c" and 14 or (k == "l" or k == "b") and (before == "l" or before == "b") and 7 or k == "q" and before == "q" and 0 or 10
 			s.items[#s.items + 1] = { w = f, gap = gap, left = X + left }
-			first = first or f
-			before = k
-			if own then target = f end
+			open, before, last = open or f, k, f
 		end
-		self.jump:SetShown(target ~= nil and at > 4)
-		self.jump.label:SetText("Go to " .. (c or ""))
-		local last = s.items[#s.items].w
-		self.card:SetShown(first ~= nil)
-		self.goal = function() return (s.body:GetTop() or 0) - (target:GetTop() or 0) - 14 end
+		close()
+		local list = classes(p)
+		self.jump:SetShown(#list > 1)
+		local each = math.min(42, (W - 24) / math.max(1, #list))
+		for i = 1, math.max(#list, #self.chips) do
+			local b = self.chips[i]
+			if list[i] and not b then
+				b = CreateFrame("Button", nil, self.jump)
+				b:SetSize(32, 32)
+				b.icon = UI.Picture(b, 32)
+				b.icon:SetPoint("CENTER")
+				b.ring = CreateFrame("Frame", nil, b) -- the player's own
+				b.ring:SetPoint("TOPLEFT", -3, 3)
+				b.ring:SetPoint("BOTTOMRIGHT", 3, -3)
+				UI.Ring(b.ring, 11)
+				b:SetScript("OnClick", function(self)
+					app:PlaySound("tap")
+					s:ScrollTo((s.body:GetTop() or 0) - (body.target[self.class]:GetTop() or 0) - 14)
+				end)
+				self.chips[i] = b
+			end
+			if b then b:SetShown(list[i] ~= nil) end
+			if list[i] then
+				b.class = list[i][1]
+				b.icon:SetFile(UI.ClassIcon(b.class))
+				b.ring:SetShown(b.class == class())
+				b:SetPoint("CENTER", self.jump, "LEFT", 14 + (i - .5) * each, 0)
+			end
+		end
+		self.target = target
 		local function tail(w, gap, left, on) w:SetShown(on) s.items[#s.items + 1] = { w = w, gap = gap, left = left } end
 		tail(self.copy, 30, X, true)
 		tail(self.link, 30, X, false)
 		tail(self.hint, 8, X + 4, false)
 		tail(self.pics, 12, X + 4, p.pics or false)
 		s:Layout()
-		if first then
-			self.card:SetPoint("TOP", first, "TOP", 0, 16)
-			self.card:SetPoint("BOTTOM", last, "BOTTOM", 0, -16)
-			self.card:SetPoint("LEFT", s.body, "LEFT", X, 0)
-			self.card:SetPoint("RIGHT", s.body, "RIGHT", -X, 0)
-		end
 	end
 end, onShow = function(body, id)
 	local p = B.by[id] or body.p
