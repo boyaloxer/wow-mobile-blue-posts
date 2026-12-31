@@ -8,7 +8,7 @@
 if not WoWMobile:Supports(5) then return print("Blue Posts needs a newer WoW Mobile. Update that one too.") end
 local UI = WoWMobile.UI
 local X, SLOTS = 16, 3
-local app = WoWMobile:RegisterApp({ id = "blueposts", name = "Blue Posts", icon = "Interface\\AddOns\\WoWMobile_BluePosts\\icon", mark = "Interface\\AddOns\\WoWMobile_BluePosts\\mark", marks = true, color = { .184, .345, .588 }, version = "0.3", author = "WoW Mobile", tablet = true })
+local app = WoWMobile:RegisterApp({ id = "blueposts", name = "Blue Posts", icon = "Interface\\AddOns\\WoWMobile_BluePosts\\icon", mark = "Interface\\AddOns\\WoWMobile_BluePosts\\mark", marks = true, color = { .184, .345, .588 }, version = "0.4", author = "WoW Mobile", tablet = true })
 local B = { posts = {}, by = {}, at = 0, slot = 0 }
 app.blue = B
 
@@ -193,7 +193,7 @@ local function row(parent, W, big)
 	r:SetSize(W, 60)
 	if big then UI.Box(r, 20, "surface") end
 	r.line = CreateFrame("Frame", nil, r)
-	r.line:SetHeight(1)
+	if UI.Hair then UI.Hair(r.line) else r.line:SetHeight(1) end
 	r.line:SetPoint("TOPLEFT", r, "TOPLEFT", 62, 0)
 	r.line:SetPoint("TOPRIGHT", r, "TOPRIGHT", -16, 0)
 	local t = r.line:CreateTexture(nil, "ARTWORK")
