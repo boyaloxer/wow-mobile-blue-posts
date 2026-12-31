@@ -7,7 +7,7 @@
 -- them can bring in, one time, what came since the last /reload.
 if not WoWMobile:Supports(5) then return print("Blue Posts needs a newer WoW Mobile. Update that one too.") end
 local UI = WoWMobile.UI
-local X, SLOTS = 16, 20 -- (an older dock makes only 3)
+local X, SLOTS = 16, 20 -- (docks 0.27 to 0.30 made these; older ones 3, newer ones none)
 local app = WoWMobile:RegisterApp({ id = "blueposts", name = "Blue Posts", icon = "Interface\\AddOns\\WoWMobile_BluePosts\\icon", mark = "Interface\\AddOns\\WoWMobile_BluePosts\\mark", marks = true, color = { .184, .345, .588 }, version = "0.5", author = "WoW Mobile", tablet = true })
 local B = { posts = {}, by = {}, at = 0, slot = 0, slots = SLOTS }
 app.blue = B

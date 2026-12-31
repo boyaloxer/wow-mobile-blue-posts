@@ -20,9 +20,7 @@ There is no key to add and nothing to set up.
 
 ## How new posts arrive
 
-The dock looks every minute. In the game, opening Blue Posts brings in what is new, and it also looks by itself every 10 minutes and tells you. The game
-reads each file only once, so that works up to 20 times; a `/reload` starts the count again. **Update** looks right away. This needs version 0.27 of the
-dock: with an older one, new posts come in up to three times.
+The dock looks every minute. The game reads its files only when it loads, so new posts are there after you log in or type `/reload`. **Update** does that for you.
 
 ## Where the posts are from
 
