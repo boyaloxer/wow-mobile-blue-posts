@@ -7,9 +7,9 @@
 -- them can bring in, one time, what came since the last /reload.
 if not WoWMobile:Supports(5) then return print("Blue Posts needs a newer WoW Mobile. Update that one too.") end
 local UI = WoWMobile.UI
-local X, SLOTS = 16, 3
-local app = WoWMobile:RegisterApp({ id = "blueposts", name = "Blue Posts", icon = "Interface\\AddOns\\WoWMobile_BluePosts\\icon", mark = "Interface\\AddOns\\WoWMobile_BluePosts\\mark", marks = true, color = { .184, .345, .588 }, version = "0.4", author = "WoW Mobile", tablet = true })
-local B = { posts = {}, by = {}, at = 0, slot = 0 }
+local X, SLOTS = 16, 20 -- (an older dock makes only 3)
+local app = WoWMobile:RegisterApp({ id = "blueposts", name = "Blue Posts", icon = "Interface\\AddOns\\WoWMobile_BluePosts\\icon", mark = "Interface\\AddOns\\WoWMobile_BluePosts\\mark", marks = true, color = { .184, .345, .588 }, version = "0.5", author = "WoW Mobile", tablet = true })
+local B = { posts = {}, by = {}, at = 0, slot = 0, slots = SLOTS }
 app.blue = B
 
 ---------------------------------------------------------------------------
@@ -19,13 +19,13 @@ local function load(name)
 	local f = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
 	if f then pcall(f, name) end
 	local D = rawget(_G, name)
-	return type(D) == "table" and D.v == 1 and type(D.posts) == "table" and D or nil
+	return type(D) == "table" and D.v == 1 and type(D.posts) == "table" and D or nil, tonumber(rawget(_G, name .. "_At"))
 end
 -- takes in what a file has. How many of them are new here, and the newest of those
-local function take(D)
+local function take(D, at) -- at: when the dock looked last
 	if not D then return 0 end
 	B.real = true
-	B.at = math.max(B.at, tonumber(D.at) or 0)
+	B.at, B.every = math.max(B.at, tonumber(D.at) or 0, at or 0), tonumber(D.every)
 	local n, first = 0, nil
 	for _, p in ipairs(D.posts) do
 		if type(p) == "table" and p.id and p.title and type(p.body) == "table" then
@@ -116,9 +116,15 @@ local function redraw()
 	local p = n and app.screens[n]
 	if n == "main" and p and p.def.onShow then p.def.onShow(p.body) end
 end
+-- how many files are left: each is read only once, until the next /reload
+local function left()
+	local is = C_AddOns and C_AddOns.DoesAddOnExist
+	while is and B.slots > B.slot and not is("WoWMobile_BluePostsNew" .. B.slots) do B.slots = B.slots - 1 end
+	return B.slots - B.slot
+end
 -- the next of the files that weren't read yet. nil: there is none left
 local function more(quiet)
-	if B.slot >= SLOTS then return end
+	if left() < 1 then return end
 	B.slot = B.slot + 1
 	local n, p = take(load("WoWMobile_BluePostsNew" .. B.slot))
 	B.looked = GetTime()
@@ -130,7 +136,13 @@ local function more(quiet)
 	redraw()
 	return n
 end
-local LOOK = { 20 * 60, 60 * 60, 150 * 60 } -- when it looks by itself, after a /reload
+-- It looks by itself every 10 minutes, and when the page is opened. The last few files are kept for that and for Update; the older dock's 3 go a longer way.
+local KEEP = 6
+local function due()
+	local since = GetTime() - (B.looked or B.start)
+	if B.slots <= 3 then return since >= ({ 1200, 2400, 5400 })[B.slot + 1] end
+	return left() > KEEP and since >= 600
+end
 
 app.onInit = function()
 	local db = app.db
@@ -141,6 +153,7 @@ app.onInit = function()
 	if B.real then return badge() end -- (switched off and on)
 	take(load("WoWMobile_BluePostsData"))
 	B.start = GetTime()
+	left()
 	badge()
 	local n, last = 0, tonumber(db.last) or 0
 	for _, p in ipairs(B.posts) do if p.t > last and unread(p) then n = n + 1 end end
@@ -150,8 +163,7 @@ app.onInit = function()
 		db.last = math.max(last, top.t)
 	end
 	app:Every(30, function()
-		local due = LOOK[B.slot + 1]
-		if due and GetTime() - B.start >= due and not InCombatLockdown() then more() end
+		if left() > 0 and due() and not InCombatLockdown() then more() end
 	end)
 end
 
@@ -192,14 +204,12 @@ local function row(parent, W, big)
 	local r = CreateFrame("Button", nil, parent)
 	r:SetSize(W, 60)
 	if big then UI.Box(r, 20, "surface") end
-	r.line = CreateFrame("Frame", nil, r)
+	r.line = r:CreateTexture(nil, "ARTWORK")
+	r.line:SetTexture("Interface\\Buttons\\WHITE8X8")
 	if UI.Hair then UI.Hair(r.line) else r.line:SetHeight(1) end
 	r.line:SetPoint("TOPLEFT", r, "TOPLEFT", 62, 0)
 	r.line:SetPoint("TOPRIGHT", r, "TOPRIGHT", -16, 0)
-	local t = r.line:CreateTexture(nil, "ARTWORK")
-	t:SetTexture("Interface\\Buttons\\WHITE8X8")
-	t:SetAllPoints(r.line)
-	UI.Paint(t, "SetVertexColor", "line")
+	UI.Paint(r.line, "SetVertexColor", "line")
 	r.over = CreateFrame("Frame", nil, r)
 	r.over:SetPoint("TOPLEFT", 5, -5)
 	r.over:SetPoint("BOTTOMRIGHT", -5, 5)
@@ -268,7 +278,9 @@ app:AddScreen("main", { title = "Blue Posts", build = function(body)
 		if body.told then return end -- it is still saying what it found
 		local n = not InCombatLockdown() and more(true)
 		if not n then return reload() end
-		if n == 0 and time() - B.at > 4000 then return reload() end -- that file is an old one: the dock writes at least once an hour
+		if n == 0 and time() - B.at > (B.every and 600 or 4000) then -- the file is an old one
+			return app:Alert({ title = "Nothing newer", text = "The Charging Dock last looked " .. ago(B.at) .. ". Is it still open on your computer?", buttons = { { "OK", primary = true } } })
+		end
 		redraw()
 		s:ScrollTo(0)
 		-- the answer stands on the button itself, where the player is looking
@@ -316,11 +328,15 @@ app:AddScreen("main", { title = "Blue Posts", build = function(body)
 		for _, p in ipairs(B.posts) do new = new or unread(p) end
 		self.all:SetShown(new and n > 0)
 		self.note:SetShown(B.real or false)
-		self.note:SetText("From Blizzard's forum, checked " .. ago(B.at) .. ".")
+		self.note:SetText("From Blizzard's forum, checked " .. ago(B.at) .. "." .. (left() < 1 and time() - B.at > 600 and " Press Update to look again." or ""))
 		self.up:SetShown(B.real or false)
 		s:Layout()
 	end
-end, onShow = function(body) body:Draw() end })
+end, onShow = function(body)
+	-- opened: with what is newest now
+	if B.real and not B.busy and not InCombatLockdown() and time() - B.at > 90 and GetTime() - (B.looked or -999) > 60 and left() > (B.slots > 3 and 0 or 1) then B.busy = true more(true) B.busy = nil end
+	body:Draw()
+end })
 
 ---------------------------------------------------------------------------
 -- One post

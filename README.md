@@ -11,7 +11,7 @@ What Blizzard writes about WoW Forever, in the game. An app for [WoW Mobile](htt
 
 1. Install [WoW Mobile](https://github.com/boyaloxer/wow-mobile).
 2. Press **Code**, then **Download ZIP**. Put the folder from it in `World of Warcraft/_forever_/Interface/AddOns` and rename it to `WoWMobile_BluePosts`.
-3. Get the [Charging Dock (WoW Mobile Companion App)](https://github.com/boyaloxer/wow-mobile-charging-dock), version 0.25 or newer. An addon can't go online,
+3. Get the [Charging Dock (WoW Mobile Companion App)](https://github.com/boyaloxer/wow-mobile-charging-dock), version 0.27 or newer. An addon can't go online,
    so this small program for Windows and Mac brings the posts. **[Download the latest release](https://github.com/boyaloxer/wow-mobile-charging-dock/releases/latest)**
    (the dock runs on a Mac, but Blue Posts has not been tried there yet).
 4. Open the dock, wait a minute, then start the game.
@@ -20,8 +20,9 @@ There is no key to add and nothing to set up.
 
 ## How new posts arrive
 
-The dock looks every 10 minutes. In the game, new posts show up after a `/reload`. While you play they also come in by themselves, up to three times after
-each `/reload`, because the game reads each file only once. **Update** gets them right away.
+The dock looks every minute. In the game, opening Blue Posts brings in what is new, and it also looks by itself every 10 minutes and tells you. The game
+reads each file only once, so that works up to 20 times; a `/reload` starts the count again. **Update** looks right away. This needs version 0.27 of the
+dock: with an older one, new posts come in up to three times.
 
 ## Where the posts are from
 
