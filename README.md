@@ -6,7 +6,7 @@ What Blizzard writes about WoW Forever, in the game. An app for [WoW Mobile](htt
 
 - **All of it.** Hotfixes, news and replies, with the full text and not only a headline.
 - **For your class.** Posts with changes for your class are marked, and one click takes you to them.
-- **While you play.** New posts can come in by themselves, with a notification.
+- **A notification.** When you log in or type `/reload`, your phone tells you about posts that are new since last time.
 - **Copy link.** To read or answer on the forum.
 
 ## Install
